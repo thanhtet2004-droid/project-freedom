@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="my">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>နာမည်ယူရန် - OpenNames</title>
+<style>
+body{font-family:sans-serif;max-width:28rem;margin:2rem auto;padding:0 1rem}
+input,button{box-sizing:border-box;width:100%;padding:.7rem;margin:.3rem 0 1rem;font-size:1rem}
+</style>
+<h1>နာမည်ယူရန်</h1>
+<label>နာမည် (a-z, 0-9, -)<input id="name" placeholder="aung"></label>
+<label>Website link<input id="url" placeholder="https://..."></label>
+<label>Key file (ရှိပြီးသားသူများသာ)<input id="file" type="file"></label>
+<button id="save">မှတ်ပုံတင်မယ်</button>
+<p id="out"></p>
+<script>
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const pem = (type, buf) =>
+  `-----BEGIN ${type} KEY-----\n${b64(buf).match(/.{1,64}/g).join('\n')}\n-----END ${type} KEY-----\n`;
+const der = (text) => Uint8Array.from(atob(text.replace(/-----[^-]+-----|\s/g, '')), (c) => c.charCodeAt(0));
+
+async function createKeys() {
+  const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  return {
+    publicKey: pem('PUBLIC', await crypto.subtle.exportKey('spki', pair.publicKey)),
+    privateKey: pem('PRIVATE', await crypto.subtle.exportKey('pkcs8', pair.privateKey)),
+  };
+}
+
+async function signRecord(name, url, version, keys) {
+  const key = await crypto.subtle.importKey('pkcs8', der(keys.privateKey), { name: 'Ed25519' }, false, ['sign']);
+  const { publicKey } = keys;
+  const data = new TextEncoder().encode(JSON.stringify([name, url, version, publicKey]));
+  const signature = b64(await crypto.subtle.sign({ name: 'Ed25519' }, key, data));
+  return { name, url, version, publicKey, signature };
+}
+
+let newKeys;
+const el = (id) => document.getElementById(id);
+
+el('save').onclick = async () => {
+  const out = el('out');
+  const name = el('name').value.trim().toLowerCase();
+  const url = el('url').value.trim();
+  if (!/^[a-z0-9-]{3,32}$/.test(name)) return (out.textContent = 'နာမည် ပုံစံမမှန်ပါ');
+  if (!url.startsWith('https://')) return (out.textContent = 'Link က https:// နဲ့ စရပါမယ်');
+  el('save').disabled = true;
+  out.textContent = 'လုပ်နေပါတယ်...';
+  try {
+    const file = el('file').files[0];
+    let keys = file ? JSON.parse(await file.text()) : newKeys;
+    if (!keys) {
+      keys = newKeys = await createKeys();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(keys)], { type: 'application/json' }));
+      a.download = 'opennames.key';
+      a.click();
+    }
+    const res = await fetch('/', { method: 'POST', body: JSON.stringify(await signRecord(name, url, Date.now(), keys)) });
+    const { message, error } = await res.json();
+    out.textContent = res.ok
+      ? 'အောင်မြင်ပါပြီ။ Key file ကို လုံခြုံစွာ သိမ်းပါ။'
+      : `မအောင်မြင်ပါ: ${message || error}`;
+  } catch (e) {
+    out.textContent = `Error: ${e.message}`;
+  } finally {
+    el('save').disabled = false;
+  }
+};
+</script>
+</html>

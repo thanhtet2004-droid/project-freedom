@@ -5,3 +5,6 @@ create table public.names (
   record jsonb not null
 );
 alter table public.names enable row level security;
+
+grant usage on schema public to service_role;
+grant select, insert, update on public.names to service_role;

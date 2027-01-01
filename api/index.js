@@ -38,7 +38,8 @@ const PAGE = `<!doctype html>
 <form action="/go">
   <input name="name" placeholder="aung" required>
   <button>သွားမယ်</button>
-</form>`;
+</form>
+<p><a href="/register.html">နာမည်အသစ် ယူရန်</a></p>`;
 
 module.exports = async (req, res) => {
   const send = (code, body) => {
